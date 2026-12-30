@@ -1,0 +1,6 @@
+<resources>
+    <!-- forceDarkAllowed aus: Die App hat eigene dunkle Farben. Sonst dreht Android („Mehr Apps dunkel“) sie noch einmal um. -->
+    <style name="Hell" parent="android:Theme.Material.Light.NoActionBar"><item name="android:forceDarkAllowed">false</item></style>
+    <style name="Dunkel" parent="android:Theme.Material.NoActionBar"><item name="android:forceDarkAllowed">false</item></style>
+    <style name="App" parent="Hell" />
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">VoiceDesk</string>
+    <!-- Kennungen, die Android sich merkt: nie mehr ändern -->
+    <string name="konto_art" translatable="false">app.voicedesk.adressbuch</string>
+    <string name="anruf_zeile" translatable="false">vnd.android.cursor.item/vnd.app.voicedesk.anruf</string>
+</resources>

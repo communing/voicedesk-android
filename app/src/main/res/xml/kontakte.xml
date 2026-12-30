@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContactsAccountType xmlns:android="http://schemas.android.com/apk/res/android">
+    <ContactsDataKind android:mimeType="@string/anruf_zeile" android:icon="@drawable/symbol" android:summaryColumn="data2" android:detailColumn="data3" android:detailSocialSummary="false" />
+    <EditSchema>
+        <DataKind kind="name" maxOccurs="1" supportsDisplayName="true" supportsFamilyName="true" supportsGivenName="true" supportsMiddleName="true" supportsPrefix="true" supportsSuffix="true" />
+        <DataKind kind="phone" maxOccurs="10">
+            <Type type="mobile" /><Type type="work" /><Type type="home" /><Type type="other" /><Type type="custom" />
+        </DataKind>
+        <DataKind kind="email" maxOccurs="6"><Type type="work" /><Type type="home" /><Type type="other" /></DataKind>
+        <DataKind kind="organization" maxOccurs="1" />
+    </EditSchema>
+</ContactsAccountType>
