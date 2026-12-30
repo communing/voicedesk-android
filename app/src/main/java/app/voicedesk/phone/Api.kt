@@ -73,7 +73,7 @@ object Api {
         raw(server, method, path, body, key, patience).let { if (it.isBlank()) JSONObject() else JSONObject(it) }
 
     /** Anfrage als Kunde eines Betriebs: ohne Konto, nur mit dem Zeichen aus dem QR-Code. */
-    fun guest(server: String, method: String, path: String, token: String, body: JSONObject? = null): String = raw(server, method, path, body, token, 20_000, "X-Link-Token")
+    fun guest(server: String, method: String, path: String, token: String, body: JSONObject? = null, device: String? = null): String = raw(server, method, path, body, token, 20_000, "X-Link-Token", device)
 
     /** Logo eines Betriebs, höchstens 1 MB. */
     fun image(url: String): ByteArray? {
@@ -88,7 +88,7 @@ object Api {
         }
     }
 
-    private fun raw(server: String, method: String, path: String, body: JSONObject?, key: String?, patience: Int, header: String = "X-VoiceDesk-App"): String {
+    private fun raw(server: String, method: String, path: String, body: JSONObject?, key: String?, patience: Int, header: String = "X-VoiceDesk-App", device: String? = null): String {
         val con = URL("$server/api$path").openConnection() as HttpURLConnection
         try {
             con.requestMethod = method
@@ -97,6 +97,7 @@ object Api {
             con.readTimeout = patience
             con.instanceFollowRedirects = false
             key?.let { con.setRequestProperty(header, it) }
+            device?.let { con.setRequestProperty("X-Device", it) }
             if (body != null) {
                 con.doOutput = true
                 con.setRequestProperty("Content-Type", "application/json")

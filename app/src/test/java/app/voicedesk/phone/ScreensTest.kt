@@ -8,6 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -40,7 +45,8 @@ import java.time.ZoneOffset
 class ScreensTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var server: HttpServer
-    private val asked = mutableListOf<String>()
+    @Volatile private var seen = false
+    @Volatile private var device = ""
     private fun ago(minutes: Long) = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(minutes).withNano(0).toString()
 
     private fun answers(): Map<String, String> {
@@ -64,7 +70,23 @@ class ScreensTest {
             "/api/pbx/presence" to """{"allowed":true,"known":true,"phones":[{"id":1,"name":"Anna","extension":"10","state":"free","status":"available"},{"id":2,"name":"Berta Klein","extension":"22","state":"busy","status":"available"},{"id":3,"name":"Carl","extension":"23","state":"offline","status":"away"}]}""",
             "/api/app/numbers" to """{"edit":true,"numbers":[{"id":1,"number":"0551 555123","label":"","here":true,"elsewhere":false,"else":"same"},{"id":2,"number":"0551 555000","label":"","here":false,"elsewhere":true,"else":"same"}]}""",
             "/api/app/notify" to """{"choices":["urgent","callbacks","appointments","mailbox","fax"],"topics":["urgent","mailbox"],"details":true}""",
-            "/api/firm" to """{"name":"Elektro Müller","note":"Schön, dass Sie da sind.","look":"","version":1,"items":[{"id":"a1","kind":"call","label":"Büro","note":"Termine und Rechnungen","icon":"phone","open":true,"number":"0551123456","internet":true},{"id":"a2","kind":"menu","label":"Werkstatt","note":"Reparatur und Ersatzteile","icon":"tools","open":true,"items":[{"id":"b1","kind":"message","label":"Reparatur melden","note":"gern mit Foto","icon":"message","open":true,"photos":true}]},{"id":"a3","kind":"call","label":"Verkauf","note":"","icon":"money","open":false,"number":"0551123457","internet":true},{"id":"a4","kind":"link","label":"Unsere Webseite","note":"","icon":"home","open":true,"url":"https://example.org"}]}""",
+            "/api/firm" to """{"name":"Musterbetrieb","note":"Schön, dass Sie da sind.","look":"","version":1,"items":[
+                {"id":"a1","kind":"call","label":"Büro","note":"Termine und Rechnungen","icon":"phone","open":true,"internet":true},
+                {"id":"a2","kind":"menu","label":"Werkstatt","note":"Reparatur und Ersatzteile","icon":"tools","items":[
+                    {"id":"b1","kind":"message","label":"Reparatur melden","note":"gern mit Foto","icon":"message","photos":true,"questions":[
+                        {"id":"part","label":"Welches Gerät?","type":"choice","required":true,"options":["Leuchte","Schalter"]},
+                        {"id":"power","label":"Leuchtet die Anzeige?","type":"yesno","required":false},
+                        {"id":"day","label":"Wunschtermin","type":"date","required":false},
+                        {"id":"model","label":"Modell","type":"text","required":false},
+                        {"id":"details","label":"Was haben Sie beobachtet?","type":"long","required":false}]}]},
+                {"id":"a3","kind":"call","label":"Verkauf","icon":"money","open":false,"internet":true},
+                {"id":"a4","kind":"link","label":"Unsere Webseite","icon":"home","url":"https://example.org"}]}""",
+            "/api/firm/cases" to """{"items":[
+                {"case":"V-2027-0003","title":"Reparatur am Gerät","stage":"waiting","state":"Wartet auf Sie","say":"Bitte schicken Sie ein Foto.","fresh":true,"photos":true,"created_at":"${ago(90)}","entries":[
+                    {"at":"${ago(90)}","by":"customer","text":"Das Gerät startet nicht."},{"at":"${ago(30)}","by":"firm","text":"Ist die Anzeige beleuchtet?"}]},
+                {"case":"V-2027-0002","title":"Termin verschieben","stage":"done","state":"Erledigt","say":"","fresh":false,"photos":false,"created_at":"${ago(3000)}","entries":[]}]}""",
+            "/api/firm/cases/V-2027-0003/seen" to "{}",
+            "/api/firm/message" to "{}",
             "/api/system/waiting" to """{"callbacks":2,"confirm":1,"past":0,"mailbox":1,"gaps":0,"orders":0,"total":4}""",
         )
     }
@@ -74,8 +96,25 @@ class ScreensTest {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             val known = answers()
             createContext("/") { x ->
-                asked += "${x.requestMethod} ${x.requestURI.path}"
-                val body = known[x.requestURI.path]?.toByteArray()
+                val path = x.requestURI.path
+                val response = when {
+                    path.startsWith("/api/firm/cases") -> {
+                        val allowed = x.requestHeaders.getFirst("X-Device") == device && x.requestHeaders.getFirst("X-Link-Token") == "x".repeat(24) && x.requestURI.rawQuery == null
+                        when {
+                            !allowed -> null
+                            x.requestMethod == "GET" && path == "/api/firm/cases" -> known[path]?.replace("\"fresh\":true", "\"fresh\":${!seen}")
+                            x.requestMethod == "POST" && path.endsWith("/seen") && x.requestBody.bufferedReader().readText() == "{}" -> known[path]?.also { seen = true }
+                            else -> null
+                        }
+                    }
+                    path == "/api/firm/message" -> {
+                        val message = JSONObject(x.requestBody.bufferedReader().readText())
+                        val values = message.optJSONObject("answers")
+                        known[path]?.takeIf { x.requestMethod == "POST" && message.optString("text").isEmpty() && values != null && values.text("part") == "Leuchte" && values.text("power") == "Nein" }
+                    }
+                    else -> known[path]
+                }
+                val body = response?.toByteArray()
                 if (body == null) x.sendResponseHeaders(404, -1) else { x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.write(body) }
                 x.close()
             }
@@ -111,13 +150,41 @@ class ScreensTest {
 
     @Test fun person() { open(); until("Anna"); tap("Kontakte"); until("Elektro Müller"); tap("Elektro Müller"); until("Bitte nicht stören"); shot("15-kontakt") }
 
+    private fun openFirm(host: MainActivity) {
+        device = Firms.device(host)
+        host.guest = true; host.firm = Firms.Firm("http://127.0.0.1:${server.address.port}", "x".repeat(24), "", "", 0)
+    }
+
     @Test fun firms() {
         val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         until("Willkommen"); shot("18-willkommen")
-        host.guest = true; host.firm = Firms.Firm("http://127.0.0.1:${server.address.port}", "x".repeat(24), "", "", 0)
-        until("Werkstatt"); shot("19-firma"); tap("Büro"); until("Übers Internet anrufen"); shot("20-angebot"); tap("‹ Übersicht"); tap("Werkstatt"); until("Reparatur melden"); tap("Reparatur melden"); until("Worum geht es?"); shot("21-nachricht")
+        openFirm(host)
+        until("Werkstatt"); until("1 offen"); until("Neu"); shot("19-firma")
+        tap("Meine Anliegen"); until("Termin verschieben"); shot("25-meine-anliegen")
+        tap("Reparatur am Gerät"); until("Ist die Anzeige beleuchtet?"); shot("26-anliegen")
+        compose.runOnIdle { host.onBackPressedDispatcher.onBackPressed() }
+        until("Termin verschieben"); compose.waitUntil(15_000) { compose.onAllNodesWithText("Neu").fetchSemanticsNodes().isEmpty() }
+        tap("‹ Übersicht"); tap("Büro"); until("Übers Internet anrufen"); shot("20-angebot"); tap("‹ Übersicht")
+        tap("Werkstatt"); tap("Reparatur melden"); until("Noch etwas?")
+        compose.onNodeWithText("Welches Gerät? *").performScrollTo(); shot("21-nachricht")
+        compose.onNodeWithText("Ihr Name").performScrollTo().performTextInput("Beispiel")
+        compose.onNodeWithText("Absenden").assertIsNotEnabled()
+        compose.onNodeWithText("Leuchte").performScrollTo().performClick()
+        compose.onNodeWithText("Nein").performScrollTo().performClick()
+        compose.onNodeWithText("Absenden").performScrollTo().assertIsEnabled().performClick()
+        until("Den Stand sehen Sie")
         host.firm = null; until("Meine Firmen"); shot("22-meine-firmen")
         NetCall.pretend(NetCall.State.LIVE, "Büro", 42); until("Auflegen"); shot("23-internet")
+    }
+
+    @Test @Config(qualifiers = "en-w264dp-h720dp-xhdpi") fun narrowFirm() {
+        openFirm(Robolectric.buildActivity(MainActivity::class.java).setup().get())
+        until("Werkstatt"); until("My requests"); tap("My requests"); until("Waiting for you"); tap("Termin verschieben")
+        until("Done. If you need anything else"); compose.onNodeWithText("Send").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("‹ My requests").performScrollTo().performClick(); tap("‹ Overview"); tap("Werkstatt"); tap("Reparatur melden")
+        compose.onNodeWithText("Choose date", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Anything else?").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun offline() { open(); until("Anna"); Phone.offline = "0551987654"; until("Kein Weg übers Internet"); shot("16-ohne-internet") }

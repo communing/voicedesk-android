@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -47,8 +49,10 @@ class MainActivity : ComponentActivity() {
     private var server by mutableStateOf("")
     private var code by mutableStateOf("")
     var firm by mutableStateOf<Firms.Firm?>(null)        // gerade geöffneter Betrieb
+    var claims by mutableIntStateOf(0)
+        private set
     var guest by mutableStateOf<Boolean?>(null)          // Kundenseite statt Arbeitsplatz; leer = noch nicht gewählt
-    private var offered by mutableStateOf<Firms.Firm?>(null)   // aus einem Link: erst nach einem Tipp behalten
+    private var offered by mutableStateOf<Firms.Link?>(null)   // aus einem Link: erst nach einem Tipp behalten
     var problem by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var after: (() -> Unit)? = null
@@ -100,7 +104,7 @@ class MainActivity : ComponentActivity() {
                     val asGuest = guest ?: (work == null && Firms.list(this).isNotEmpty())
                     if (asGuest || NetCall.state != NetCall.State.IDLE) FirmsPage(this, if (work != null) t("Zurück zu meinem Telefon", "Back to my phone") else t("Ich arbeite mit VoiceDesk: Telefon verbinden", "I work with VoiceDesk: connect the phone")) { firm = null; problem = ""; guest = false }
                     else if (work != null) Home(this, work) else Connect()
-                    offered?.let { f -> androidx.compose.material3.AlertDialog({ offered = null }, title = { Text(t("Zu „Meine Firmen“ hinzufügen?", "Add to “My companies”?")) }, text = { Text(f.server.removePrefix("https://")) },
+                    offered?.let { f -> androidx.compose.material3.AlertDialog({ offered = null }, title = { Text(t("Zu „Meine Firmen“ hinzufügen?", "Add to “My companies”?")) }, text = { Text(f.firm.server.removePrefix("https://")) },
                         confirmButton = { androidx.compose.material3.TextButton({ offered = null; show(f) }) { Text(t("Hinzufügen", "Add")) } }, dismissButton = { androidx.compose.material3.TextButton({ offered = null }) { Text(t("Abbrechen", "Cancel")) } }) }
                 }
             }
@@ -122,7 +126,8 @@ class MainActivity : ComponentActivity() {
         }
         val link = intent.data ?: return
         when (link.scheme) {
-            "voicedesk-app" -> if (link.host == "firma") offered = Firms.read("${link.getQueryParameter("server")}/firma#${link.getQueryParameter("code")}") else { server = link.getQueryParameter("server").orEmpty().take(200); code = link.getQueryParameter("code").orEmpty().take(20) }
+            "voicedesk-app" -> if (link.host == "firma") offered = Firms.read(link.toString()) else { server = link.getQueryParameter("server").orEmpty().take(200); code = link.getQueryParameter("code").orEmpty().take(20) }
+            "https" -> offered = Firms.read(link.toString())
             "content" -> typed = Phone.clean(AddressBook.number(this, link)).take(30)
             "tel" -> typed = Phone.clean(link.schemeSpecificPart.orEmpty()).take(30)
         }
@@ -139,7 +144,20 @@ class MainActivity : ComponentActivity() {
         connect()
     }
 
-    private fun show(f: Firms.Firm) { problem = ""; guest = true; firm = f; Firms.keep(this, Firms.list(this).firstOrNull { it.server == f.server && it.token == f.token } ?: f) }
+    private fun show(link: Firms.Link) {
+        val f = link.firm
+        val kept = Firms.list(this).firstOrNull { it.server == f.server && it.token == f.token } ?: f
+        Firms.keep(this, kept)
+        problem = ""; guest = true; firm = kept
+        val claim = link.claim ?: return
+        thread {
+            val result = try {
+                val count = JSONObject(Firms.cases(this, kept, "/claim", JSONObject().put("code", claim))).getInt("count")
+                t("Übernommene Anliegen: $count", "Requests transferred: $count")
+            } catch (e: Exception) { why(e) }
+            runOnUiThread { claims++; Toast.makeText(this, result, Toast.LENGTH_LONG).show() }
+        }
+    }
 
     fun scanCode() { problem = ""; scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(t("QR-Code scannen", "Scan the QR code")).setBeepEnabled(false).setOrientationLocked(true)) }
 

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -38,11 +39,12 @@ class Loaded<T> {
 }
 
 @Composable
-fun <T> load(key: Any?, everyMs: Long = 0, fetch: () -> T): Loaded<T> {
+fun <T> load(key: Any?, everyMs: Long = 0, active: Boolean = true, fetch: () -> T): Loaded<T> {
     val box = remember(key) { Loaded<T>() }
-    LaunchedEffect(key, box.round) {
+    LaunchedEffect(key, box.round, active) {
+        if (!active) return@LaunchedEffect
         while (true) {
-            try { box.data = withContext(Dispatchers.IO) { fetch() }; box.error = "" } catch (e: Exception) { box.error = why(e) }
+            try { box.data = withContext(Dispatchers.IO) { fetch() }; box.error = "" } catch (e: CancellationException) { throw e } catch (e: Exception) { box.error = why(e) }
             if (everyMs <= 0) break
             delay(everyMs)
         }
