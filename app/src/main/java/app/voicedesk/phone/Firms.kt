@@ -207,10 +207,7 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
     val requests = cases.data?.items("items").orEmpty()
     val current = requests.firstOrNull { it.text("case") == selected }
     LaunchedEffect(cases.data) {
-        if (cases.data != null && current == null) {
-            selected = ""
-            if (requests.isEmpty()) showCases = false
-        }
+        if (cases.data != null && current == null) selected = ""
     }
     var seenError by remember(selected) { mutableStateOf("") }
     val markSeen = work { seenError = it }
@@ -263,6 +260,7 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
         if (showCases) {
             if (selected.isEmpty()) {
                 Text(t("Meine Anliegen", "My requests"), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                if (requests.isEmpty() && cases.data != null) Text(t("Noch keine Anliegen. Sobald Sie etwas abgeschickt haben, sehen Sie hier, wie weit es ist.", "No requests yet. Once you have sent something, you can see its status here."))
                 requests.forEach { request ->
                     Tile({ selected = request.text("case") }) {
                         Column {
@@ -276,14 +274,8 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
             } else if (current != null) key(selected) { Case(host, firm, d?.text("name") ?: firm.name, current) { cases.again() } }
         } else if (item != null) Offer(host, firm, item, cases.data?.has("items") == true) { cases.again() }
         else {
-            if (path.isEmpty() && requests.isNotEmpty()) Tile({ showCases = true }) {
-                Column {
-                    Text(t("Meine Anliegen", "My requests"), style = MaterialTheme.typography.titleLarge)
-                    val count = requests.count { it.text("stage") != "done" }
-                    Text(t("$count offen", "$count open"))
-                    Fresh(requests.any { it.optBoolean("fresh") })
-                }
-            }
+            // mit Anliegen ganz oben, ohne steht es unter den Angeboten: So findet man es vorher, ohne dass es im Weg ist
+            if (path.isEmpty() && requests.isNotEmpty()) CasesTile(requests) { showCases = true }
             items.forEach { x ->
                 Tile({ when (x.text("kind")) { "menu" -> path = path + x.text("id"); "link" -> x.text("url").takeIf { it.startsWith("https://") }?.let { host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }; else -> { NetCall.notice = ""; open = x.text("id") } } }) {
                     Icon(icon(x.text("icon")), null, tint = MaterialTheme.colorScheme.primary)
@@ -291,11 +283,24 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
                     Text(if (x.text("kind") == "link") "↗" else "›", style = MaterialTheme.typography.headlineSmall)
                 }
             }
+            if (path.isEmpty() && requests.isEmpty() && cases.data?.has("items") == true && hasMessage(items)) CasesTile(requests) { showCases = true }
         }
         if (!showCases && item == null && path.isEmpty()) TextButton({ remove = true }) { Text(t("Aus „Meine Firmen“ entfernen", "Remove from “My companies”"), color = MaterialTheme.colorScheme.error) }
     }
     if (remove) AlertDialog({ remove = false }, title = { Text(t("Firma entfernen?", "Remove company?")) }, text = { Text(t("Mit dem QR-Code können Sie sie jederzeit wieder hinzufügen.", "You can add it again any time with the QR code.")) },
         confirmButton = { TextButton({ remove = false; FirmPush.disable(host, firm); Firms.drop(host, firm); close() }) { Text(t("Entfernen", "Remove")) } }, dismissButton = { TextButton({ remove = false }) { Text(t("Abbrechen", "Cancel")) } })
+}
+
+private fun hasMessage(items: List<JSONObject>): Boolean = items.any { it.text("kind") == "message" || hasMessage(it.items("items")) }
+
+@Composable
+private fun CasesTile(requests: List<JSONObject>, open: () -> Unit) = Tile(open) {
+    Column {
+        Text(t("Meine Anliegen", "My requests"), style = MaterialTheme.typography.titleLarge)
+        val count = requests.count { it.text("stage") != "done" }
+        Text(if (requests.isEmpty()) t("Noch keine Anliegen", "No requests yet") else t("$count offen", "$count open"))
+        Fresh(requests.any { it.optBoolean("fresh") })
+    }
 }
 
 private val day = DateTimeFormatter.ofPattern("dd.MM.yyyy")

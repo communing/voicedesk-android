@@ -11,7 +11,7 @@ android {
         applicationId = "app.voicedesk.probe"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13        // je veröffentlichter Fassung um eins höher, dazu ein Tag „v<Nummer>“
+        versionCode = 14        // je veröffentlichter Fassung um eins höher, dazu ein Tag „v<Nummer>“
         versionName = "0.4"
     }
     buildFeatures { compose = true }

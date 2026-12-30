@@ -46,6 +46,7 @@ class ScreensTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var server: HttpServer
     @Volatile private var seen = false
+    @Volatile private var none = false
     @Volatile private var device = ""
     private fun ago(minutes: Long) = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(minutes).withNano(0).toString()
 
@@ -102,7 +103,7 @@ class ScreensTest {
                         val allowed = x.requestHeaders.getFirst("X-Device") == device && x.requestHeaders.getFirst("X-Link-Token") == "x".repeat(24) && x.requestURI.rawQuery == null
                         when {
                             !allowed -> null
-                            x.requestMethod == "GET" && path == "/api/firm/cases" -> known[path]?.replace("\"fresh\":true", "\"fresh\":${!seen}")
+                            x.requestMethod == "GET" && path == "/api/firm/cases" -> if (none) """{"push":{"key":"beispiel","on":false},"items":[]}""" else known[path]?.replace("\"fresh\":true", "\"fresh\":${!seen}")
                             x.requestMethod == "POST" && path.endsWith("/seen") && x.requestBody.bufferedReader().readText() == "{}" -> known[path]?.also { seen = true }
                             else -> null
                         }
@@ -176,6 +177,16 @@ class ScreensTest {
         host.firm = null; until("Meine Firmen"); shot("22-meine-firmen")
         NetCall.pretend(NetCall.State.LIVE, "Büro", 42); until("Auflegen"); shot("23-internet")
         NetCall.pretend(NetCall.State.IDLE, "")
+    }
+
+    /** Vor dem ersten Anliegen: Der Punkt ist schon da und sagt, wozu er gut ist. */
+    @Test fun firmWithoutRequests() {
+        none = true
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        openFirm(host)
+        until("Noch keine Anliegen"); shot("28-firma-ohne-anliegen")
+        tap("Meine Anliegen"); until("Sobald Sie etwas abgeschickt haben"); shot("29-noch-keine-anliegen")
+        tap("‹ Übersicht"); until("Werkstatt")
     }
 
     @Test fun firmRings() {
