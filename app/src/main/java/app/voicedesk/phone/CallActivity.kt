@@ -174,7 +174,7 @@ private fun Switch(text: String, on: Boolean, modifier: Modifier, onClick: () ->
 }
 
 @Composable
-private fun Big(text: String, color: Color, modifier: Modifier, onClick: () -> Unit) =
+internal fun Big(text: String, color: Color, modifier: Modifier, onClick: () -> Unit) =
     Button(onClick, modifier.heightIn(min = 68.dp), colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White)) { Text(text, style = MaterialTheme.typography.titleMedium) }
 
 /** Tastenfeld, beim Wählen und im Gespräch dasselbe. Langer Druck auf 0 = +. */

@@ -81,7 +81,7 @@ class ScreensTest {
                         {"id":"details","label":"Was haben Sie beobachtet?","type":"long","required":false}]}]},
                 {"id":"a3","kind":"call","label":"Verkauf","icon":"money","open":false,"internet":true},
                 {"id":"a4","kind":"link","label":"Unsere Webseite","icon":"home","url":"https://example.org"}]}""",
-            "/api/firm/cases" to """{"items":[
+            "/api/firm/cases" to """{"push":{"key":"beispiel","on":false},"items":[
                 {"case":"V-2027-0003","title":"Reparatur am Gerät","stage":"waiting","state":"Wartet auf Sie","say":"Bitte schicken Sie ein Foto.","fresh":true,"photos":true,"created_at":"${ago(90)}","entries":[
                     {"at":"${ago(90)}","by":"customer","text":"Das Gerät startet nicht."},{"at":"${ago(30)}","by":"firm","text":"Ist die Anzeige beleuchtet?"}]},
                 {"case":"V-2027-0002","title":"Termin verschieben","stage":"done","state":"Erledigt","say":"","fresh":false,"photos":false,"created_at":"${ago(3000)}","entries":[]}]}""",
@@ -160,7 +160,7 @@ class ScreensTest {
         until("Willkommen"); shot("18-willkommen")
         openFirm(host)
         until("Werkstatt"); until("1 offen"); until("Neu"); shot("19-firma")
-        tap("Meine Anliegen"); until("Termin verschieben"); shot("25-meine-anliegen")
+        tap("Meine Anliegen"); until("Termin verschieben"); until("Neuigkeiten und Rückrufe hier bekommen"); shot("25-meine-anliegen")
         tap("Reparatur am Gerät"); until("Ist die Anzeige beleuchtet?"); shot("26-anliegen")
         compose.runOnIdle { host.onBackPressedDispatcher.onBackPressed() }
         until("Termin verschieben"); compose.waitUntil(15_000) { compose.onAllNodesWithText("Neu").fetchSemanticsNodes().isEmpty() }
@@ -175,6 +175,13 @@ class ScreensTest {
         until("Den Stand sehen Sie")
         host.firm = null; until("Meine Firmen"); shot("22-meine-firmen")
         NetCall.pretend(NetCall.State.LIVE, "Büro", 42); until("Auflegen"); shot("23-internet")
+        NetCall.pretend(NetCall.State.IDLE, "")
+    }
+
+    @Test fun firmRings() {
+        val firm = Firms.Firm("https://example.invalid", "x".repeat(24), "Musterbetrieb", "", 0)
+        FirmRing.pretend(firm); Robolectric.buildActivity(FirmRingActivity::class.java).setup()
+        until("Annehmen"); shot("27-rueckruf"); FirmRing.pretend(null)
     }
 
     @Test @Config(qualifiers = "en-w264dp-h720dp-xhdpi") fun narrowFirm() {

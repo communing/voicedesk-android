@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import android.os.Build
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -219,6 +221,8 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
             markSeen({ Firms.cases(host, firm, path, JSONObject()) }) { cases.again() }
         }
     }
+    val serverKey = cases.data?.optJSONObject("push")?.text("key").orEmpty()
+    LaunchedEffect(serverKey) { if (serverKey.isNotEmpty() && FirmPush.on(host, firm)) FirmPush.enable(host, firm, serverKey) }
     var remove by remember { mutableStateOf(false) }
     val d = page.data
     LaunchedEffect(d) { if (d != null) Firms.keep(host, firm.copy(name = d.text("name"), look = d.text("look"), version = d.optInt("version"))) }
@@ -254,6 +258,8 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
         if (page.error.isNotEmpty()) Text(page.error, color = MaterialTheme.colorScheme.error)
         if (seenError.isNotEmpty()) Text(seenError, color = MaterialTheme.colorScheme.error)
         if (cases.error.isNotEmpty()) Text(cases.error, color = MaterialTheme.colorScheme.error)
+        val push = cases.data?.optJSONObject("push")
+        if (push != null && requests.isNotEmpty() && (showCases && selected.isEmpty())) PushSwitch(host, firm, push.text("key"))
         if (showCases) {
             if (selected.isEmpty()) {
                 Text(t("Meine Anliegen", "My requests"), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
@@ -289,7 +295,7 @@ private fun FirmPage(host: MainActivity, firm: Firms.Firm, close: () -> Unit) {
         if (!showCases && item == null && path.isEmpty()) TextButton({ remove = true }) { Text(t("Aus „Meine Firmen“ entfernen", "Remove from “My companies”"), color = MaterialTheme.colorScheme.error) }
     }
     if (remove) AlertDialog({ remove = false }, title = { Text(t("Firma entfernen?", "Remove company?")) }, text = { Text(t("Mit dem QR-Code können Sie sie jederzeit wieder hinzufügen.", "You can add it again any time with the QR code.")) },
-        confirmButton = { TextButton({ remove = false; Firms.drop(host, firm); close() }) { Text(t("Entfernen", "Remove")) } }, dismissButton = { TextButton({ remove = false }) { Text(t("Abbrechen", "Cancel")) } })
+        confirmButton = { TextButton({ remove = false; FirmPush.disable(host, firm); Firms.drop(host, firm); close() }) { Text(t("Entfernen", "Remove")) } }, dismissButton = { TextButton({ remove = false }) { Text(t("Abbrechen", "Cancel")) } })
 }
 
 private val day = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -349,6 +355,26 @@ private fun Case(host: MainActivity, firm: Firms.Firm, company: String, request:
         }
     }, Modifier.fillMaxWidth(), enabled = !busy) { Text(t("Fotos oder Unterlagen schicken", "Send photos or documents")) }
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+}
+
+/** Neuigkeiten und Rückrufe: aus, bis der Kunde es hier einschaltet. */
+@Composable
+private fun PushSwitch(host: MainActivity, firm: Firms.Firm, key: String) {
+    var on by remember { mutableStateOf(FirmPush.on(host, firm)) }
+    val change = { want: Boolean ->
+        if (!want) { FirmPush.disable(host, firm); on = false }
+        else {
+            val start = { FirmPush.enable(host, firm, key); on = true }
+            if (Build.VERSION.SDK_INT >= 33) host.need("android.permission.POST_NOTIFICATIONS") { start() } else start()
+        }
+    }
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = change).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(t("Neuigkeiten und Rückrufe hier bekommen", "Get news and callbacks here"), fontWeight = FontWeight.Medium)
+            Text(t("Der Betrieb ruft Sie dann kostenlos übers Internet zurück. Sonst nimmt er Ihre Rufnummer.", "The business then calls you back free of charge via the internet. Otherwise it uses your phone number."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(on, null)
+    }
 }
 
 @Composable
@@ -461,7 +487,7 @@ private fun QuestionDate(date: LocalDate?, label: String, close: () -> Unit, cho
 }
 
 @Composable
-private fun NetTalk() {
+internal fun NetTalk() {
     var keys by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }

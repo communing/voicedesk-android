@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); read(intent) }
 
     private fun read(intent: Intent) {
+        if (intent.action == FirmPush.OPEN) { FirmPush.find(this, intent.getStringExtra("firma").orEmpty())?.let { guest = true; firm = it; claims++ }; return }
         if (intent.action == Notes.OPEN) {
             val url = intent.getStringExtra("url").orEmpty()
             place = Notes.place(url)

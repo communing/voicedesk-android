@@ -15,17 +15,19 @@ class WakeService : PushService() {
         if (!message.decrypted) return
         val text = message.content.decodeToString()
         val data = runCatching { org.json.JSONObject(text) }.getOrNull()
+        if (FirmPush.mine(instance)) { data?.let { FirmPush.message(this, instance, it) }; return }
         if (data != null && !data.has("wake") && data.text("title").isNotEmpty()) Notes.news(this, data) else CallService.wake(this, text)
     }
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet ?: return
+        if (FirmPush.mine(instance)) { FirmPush.endpoint(applicationContext, instance, endpoint.url, keys.pubKey, keys.auth); return }
         Endpoints.changed(this, endpoint.url, keys.pubKey, keys.auth)
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
         Log.w(TAG, "Wecken nicht eingerichtet: $reason")
-        Endpoints.failed(reason.name)
+        if (!FirmPush.mine(instance)) Endpoints.failed(reason.name)
     }
     override fun onUnregistered(instance: String) { Log.i(TAG, "Wecken abgemeldet") }
 }
